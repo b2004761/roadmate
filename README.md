@@ -3,12 +3,12 @@
 Vietnam-first navigation, road-safety and travel platform for **motorcycles and cars**:
 Web PWA + Android app sharing one API, one dataset and one navigation core.
 
-> **Honest status (v0.1 foundation):** the Web app works today (map, Vietnam
+> **Honest status (v0.4 UI upgrade, web deployed 2026-12-18):** the Web app works today (map, Vietnam
 > search, routing, GPS, navigation mode with Vietnamese voice, POI explore,
 > saved places/trips, GPX export, community reports, account login + sync). The API, PostGIS schema,
 > Valhalla pipeline and Android background-GPS app are built/scaffolded and
 > documented; production routing (true motorcycle profile), offline packages
-> and account sync activate when you self-host Valhalla + the API — see
+> and account sync activate when you self-host Valhalla + the API (the public web deploy is Cloudflare Workers static assets; see docs/DEPLOYMENT.md) — see
 > [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what is done vs pending.
 > Nothing here fabricates speed limits, cameras or road data.
 

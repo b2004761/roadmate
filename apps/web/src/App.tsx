@@ -102,6 +102,10 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authName, setAuthName] = useState('');
   const [syncNote, setSyncNote] = useState('');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [sheetFull, setSheetFull] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    (localStorage.getItem('roadmate.theme') as 'dark' | 'light') || 'dark');
 
   const [navigating, setNavigating] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -134,7 +138,7 @@ export default function App() {
       attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     map.on('style.load', () => addLayers(map));
     map.on('click', async (e) => {
       const p = { lat: e.lngLat.lat, lng: e.lngLat.lng };
@@ -344,19 +348,51 @@ export default function App() {
     URL.revokeObjectURL(a.href);
   };
 
+  const maneuverArrow = (instruction?: string) => {
+    if (!instruction) return '↑';
+    if (instruction.includes('trái')) return '↰';
+    if (instruction.includes('phải')) return '↱';
+    if (instruction.includes('Quay đầu')) return '↩';
+    if (instruction.includes('vòng xuyến')) return '⟳';
+    if (instruction.includes('Đã đến')) return '🏁';
+    return '↑';
+  };
+  const quickGo = async (name: string) => {
+    setDestText(name);
+    try {
+      const [place] = await searchPlaces(name);
+      if (place) {
+        setDest(place); setDestText(place.name);
+        mapRef.current?.easeTo({ center: [place.location.lng, place.location.lat], zoom: 12 });
+      }
+    } catch { setError('Không tìm thấy ' + name); }
+  };
+  const swapEnds = () => {
+    const o = origin, d = dest, ot = originText, dt = destText;
+    setOrigin(d); setOriginText(dt);
+    setDest(o); setDestText(ot);
+    setRoutes([]);
+  };
+  const progressPct = route && progress
+    ? Math.min(100, Math.max(0, (progress.along / route.distanceMeters) * 100)) : 0;
+
   return (
-    <div className="app">
+    <div className={`app theme-${theme}`}>
       <div ref={mapEl} className="map" />
 
       {navigating && route && (
         <div className="nav-top">
-          <div className="nav-maneuver">
-            <b>{nextManeuver?.instructionVi}</b>
-            <span>{progress && nextManeuver ? formatDistanceVi(Math.max(0, nextManeuver.atMeters - progress.along)) : ''}</span>
-          </div>
-          <div className="nav-meta">
-            Còn {formatDistanceVi(remainingMeters)} · {formatDurationVi(remainingSeconds)} (ước tính)
-            · đến {new Date(Date.now() + remainingSeconds * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+          <div className="nav-arrow">{maneuverArrow(nextManeuver?.instructionVi)}</div>
+          <div className="nav-main">
+            <div className="nav-maneuver">
+              <b>{nextManeuver?.instructionVi}</b>
+              <span>{progress && nextManeuver ? formatDistanceVi(Math.max(0, nextManeuver.atMeters - progress.along)) : ''}</span>
+            </div>
+            <div className="nav-meta">
+              Còn {formatDistanceVi(remainingMeters)} · {formatDurationVi(remainingSeconds)} (ước tính)
+              · đến {new Date(Date.now() + remainingSeconds * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+            </div>
+            <div className="nav-progress"><i style={{ width: `${progressPct}%` }} /></div>
           </div>
         </div>
       )}
@@ -369,6 +405,10 @@ export default function App() {
         }}>
           {MAP_STYLES.map((s) => <option key={s.id} value={s.id}>{s.labelVi}</option>)}
         </select>
+        <button onClick={() => {
+          const next = theme === 'dark' ? 'light' : 'dark';
+          setTheme(next); localStorage.setItem('roadmate.theme', next);
+        }} title="Giao diện sáng/tối">{theme === 'dark' ? '☀️' : '🌙'}</button>
         <button onClick={() => mapRef.current?.easeTo({ bearing: 0, pitch: 0 })} title="Hướng Bắc">🧭</button>
         <button className={follow ? 'on' : ''} title="Vị trí của tôi" onClick={() => {
           startGps(); setFollow(!follow);
@@ -383,10 +423,25 @@ export default function App() {
         </div>
       )}
 
-      <aside className="panel">
+      {!panelOpen && (
+        <button className="panel-open" onClick={() => setPanelOpen(true)} aria-label="Mở bảng điều khiển">
+          🗺️ ROAD<span>Mate</span>
+        </button>
+      )}
+      <aside className={`panel ${panelOpen ? '' : 'hidden'} ${sheetFull ? 'sheet-full' : ''}`}>
+        <button className="sheet-handle" aria-label="Mở rộng/thu gọn"
+          onClick={() => setSheetFull(!sheetFull)} />
         <header>
-          <h1>ROAD<span>Mate</span></h1>
+          <div className="brand-row">
+            <h1>ROAD<span>Mate</span></h1>
+            <button className="icon-btn" onClick={() => setPanelOpen(false)} aria-label="Ẩn bảng điều khiển">✕</button>
+          </div>
           <p>Dẫn đường Việt Nam · xe máy & ô tô</p>
+          <div className="status-chips">
+            <span className={gps ? 'chip-ok' : ''}>{gps ? `📍 GPS ±${Math.round(gps.accuracy)} m` : '📍 Chưa có GPS'}</span>
+            <span>{CONFIG.valhallaUrl ? '🛵 Valhalla' : '⚠️ Định tuyến demo'}</span>
+            <span>{user ? `👤 ${user.displayName}` : '👤 Khách'}</span>
+          </div>
         </header>
         <nav className="tabs">
           {([['route', '🧭 Đường đi'], ['explore', '🏞️ Khám phá'], ['saved', '⭐ Đã lưu'], ['report', '⚠️ Báo cáo']] as const)
@@ -408,9 +463,15 @@ export default function App() {
             <SearchBox placeholder="Điểm đi (trống = vị trí của tôi)" value={originText} saved={savedPlaces}
               onText={(s) => { setOriginText(s); if (!s) setOrigin(null); }}
               onSelect={(p) => { setOrigin(p); setOriginText(p.name); }} />
+            <button className="swap-btn" onClick={swapEnds} title="Đảo điểm đi/đến" aria-label="Đảo điểm đi và điểm đến">⇅</button>
             <SearchBox placeholder="Điểm đến — vd: Đà Lạt, Bến Thành…" value={destText} saved={savedPlaces}
               onText={setDestText}
               onSelect={(p) => { setDest(p); setDestText(p.name); mapRef.current?.easeTo({ center: [p.location.lng, p.location.lat], zoom: 14 }); }} />
+            <div className="quick-row">
+              {['Đà Lạt', 'Hà Nội', 'Đà Nẵng', 'Nha Trang', 'Cần Thơ', 'Hà Giang'].map((name) => (
+                <button key={name} onClick={() => void quickGo(name)}>📍 {name}</button>
+              ))}
+            </div>
             <label className="check"><input type="checkbox" checked={avoidTolls} onChange={(e) => setAvoidTolls(e.target.checked)} /> Tránh trạm thu phí</label>
             <label className="check"><input type="checkbox" checked={avoidFerries} onChange={(e) => setAvoidFerries(e.target.checked)} /> Tránh phà</label>
             <button className="primary" onClick={() => void planRoute()}>Tìm đường</button>
@@ -423,8 +484,10 @@ export default function App() {
             )}
             {routes.map((r, i) => (
               <button key={i} className={`route-card ${i === routeIdx ? 'on' : ''}`} onClick={() => setRouteIdx(i)}>
-                <b>{formatDurationVi(r.durationSeconds)}</b> · {formatDistanceVi(r.distanceMeters)}
-                <small>{r.summary || (i === 0 ? 'Tuyến chính' : `Tuyến thay thế ${i}`)} · ETA là ước tính</small>
+                <span className="route-time">{formatDurationVi(r.durationSeconds)}</span>
+                <span className="route-dist">{formatDistanceVi(r.distanceMeters)}</span>
+                {i === 0 && routes.length > 1 && <span className="route-badge">Nhanh nhất</span>}
+                <small>{r.summary || (i === 0 ? 'Tuyến chính' : `Tuyến thay thế ${i}`)} · đến {new Date(Date.now() + r.durationSeconds * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} (ước tính)</small>
               </button>
             ))}
             {route && !navigating && (

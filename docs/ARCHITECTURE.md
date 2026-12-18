@@ -9,7 +9,7 @@
 | Search | Nominatim now → self-hosted Photon/Nominatim (Vietnam) | Diacritics-insensitive Vietnamese search, address structure. |
 | Android | Expo Development Build + Kotlin-capable native modules | Background GPS via expo-location foreground service; MapLibre RN needs a dev build (not Expo Go). |
 | Backend | Fastify + PostgreSQL/PostGIS | Geospatial queries (`ST_DWithin`) for alerts/reports; JWT access + rotating refresh tokens; bcrypt password hashing. Redis only when rate-limit/cache load justifies it (compose profile included). |
-| Web hosting | Cloudflare Pages (primary) / GitHub Pages | Same build; `VITE_BASE` switches base path. API on a small VPS/Workers-compatible host next to Valhalla. |
+| Web hosting | Cloudflare Workers static assets (primary, live 2026-12-18) / GitHub Pages (alternative) | Same build; `VITE_BASE` switches base path. Workers SPA fallback is in `wrangler.toml` — no Pages-style `_redirects` (it breaks the Workers deploy). API on a small VPS next to Valhalla. |
 
 ## Data flow
 ```

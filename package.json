@@ -1,5 +1,5 @@
 {
-  "description": "ROADMate \u2014 Vietnam-first navigation & travel ecosystem (Web PWA + Android + API)",
+  "description": "ROADMate — Vietnam-first navigation & travel ecosystem (Web PWA + Android + API)",
   "engines": {
     "node": ">=20"
   },
@@ -13,7 +13,7 @@
     "typecheck": "npm run typecheck -w @roadmate/web && npm run typecheck -w @roadmate/api",
     "test:api": "node --import tsx --test apps/api/test/*.test.ts"
   },
-  "version": "0.3.0",
+  "version": "0.4.0",
   "workspaces": [
     "apps/web",
     "apps/api",

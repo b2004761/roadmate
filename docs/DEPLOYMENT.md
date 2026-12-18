@@ -1,15 +1,24 @@
 # Deployment
 
-## Web — Cloudflare Pages (primary)
+## Web — Cloudflare Workers static assets (primary, live since 2026-12-18)
+- Workers Builds connected to the GitHub repo (`main` branch).
 - Build command: `npm install && npm run build:web`
-- Output directory: `apps/web/dist`
+- Deploy command: `npx wrangler deploy`
 - Env: `VITE_BASE=/`, `VITE_API_URL`, `VITE_VALHALLA_URL`, `VITE_MAP_STYLE_URL`
-- SPA fallback + caching: `apps/web/public/_redirects` and `_headers` (copied into dist).
+- `wrangler.toml` points `[assets]` at `apps/web/dist` with
+  `not_found_handling = "single-page-application"` for SPA fallback;
+  caching headers live in `apps/web/public/_headers`.
+- Do NOT add a Pages-style `apps/web/public/_redirects` SPA rule: under
+  Workers it fails the deploy with an infinite-loop error (code 100324).
+  This exact failure happened on 2026-12-18 and was fixed by removing it.
+- Cloudflare Pages remains possible as an alternative (output directory
+  `apps/web/dist`, no deploy command), but it is not the current setup.
 
 ## Web — GitHub Pages (alternative)
 - Workflow `.github/workflows/pages.yml` builds with `VITE_BASE=/<repo>/`
   automatically and deploys `apps/web/dist`. Enable Pages → "GitHub Actions"
-  in repo settings. No domain or repo name is hardcoded anywhere.
+  in repo settings (until then the Pages URL renders this README via Jekyll,
+  not the app — verified 2026-12-18). No domain or repo name is hardcoded anywhere.
 
 ## API + Valhalla + PostGIS (small VPS, Docker)
 ```bash
