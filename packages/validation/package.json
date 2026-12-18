@@ -1,0 +1,10 @@
+{
+  "main": "src/index.ts",
+  "name": "@roadmate/validation",
+  "type": "module",
+  "types": "src/index.ts",
+  "version": "0.1.0",
+  "dependencies": {
+    "zod": "^3.24.1"
+  }
+}

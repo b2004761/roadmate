@@ -1,0 +1,4 @@
+# Cloudflare Pages: build `npm install && npm run build:web`, output apps/web/dist.
+name = "roadmate-web"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "apps/web/dist"

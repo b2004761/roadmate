@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "android": {
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      },
+      "package": "vn.roadmate.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "WAKE_LOCK"
+      ]
+    },
+    "extra": {
+      "apiUrl": "",
+      "mapStyleUrl": "https://tiles.openfreemap.org/styles/liberty",
+      "valhallaUrl": ""
+    },
+    "name": "ROADMate",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "ROADMate d\u00f9ng v\u1ecb tr\u00ed \u0111\u1ec3 d\u1eabn \u0111\u01b0\u1eddng v\u00e0 c\u1ea3nh b\u00e1o an to\u00e0n, k\u1ec3 c\u1ea3 khi m\u00e0n h\u00ecnh t\u1eaft trong l\u00fac d\u1eabn \u0111\u01b0\u1eddng.",
+          "locationWhenInUsePermission": "ROADMate d\u00f9ng v\u1ecb tr\u00ed \u0111\u1ec3 d\u1eabn \u0111\u01b0\u1eddng v\u00e0 t\u00ecm \u0111i\u1ec3m \u0111\u1ebfn g\u1ea7n b\u1ea1n."
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      "expo-notifications",
+      "expo-sqlite",
+      "expo-secure-store"
+    ],
+    "scheme": "roadmate",
+    "slug": "roadmate",
+    "userInterfaceStyle": "dark",
+    "version": "0.3.0"
+  }
+}

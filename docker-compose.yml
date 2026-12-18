@@ -1,0 +1,57 @@
+# ROADMate local/production-lite stack.
+#   docker compose up -d db valhalla api
+# First run: put vietnam-latest.osm.pbf in map-data/data/ (scripts/download-vietnam.sh)
+# and let Valhalla build tiles (takes a while, then cached in the volume).
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: roadmate
+      POSTGRES_USER: roadmate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadmate}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roadmate"]
+      interval: 5s
+      retries: 12
+
+  valhalla:
+    image: ghcr.io/valhalla/valhalla:latest
+    ports: ["8002:8002"]
+    volumes:
+      - ./map-data/data:/custom_files
+      - valhalla_tiles:/custom_files/valhalla_tiles
+    environment:
+      # Build routing tiles from the Vietnam extract on first start.
+      serve_tiles: "True"
+      build_elevation: "False"
+      build_admins: "True"
+      build_time_zones: "True"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports: ["8787:8787"]
+    environment:
+      DATABASE_URL: postgres://roadmate:${POSTGRES_PASSWORD:-roadmate}@db:5432/roadmate
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      VALHALLA_URL: http://valhalla:8002
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Optional cache/rate-limit store — enable only when workload justifies it:
+  #   docker compose --profile cache up -d redis
+  redis:
+    image: redis:7-alpine
+    profiles: ["cache"]
+    ports: ["6379:6379"]
+
+volumes:
+  pgdata:
+  valhalla_tiles:
