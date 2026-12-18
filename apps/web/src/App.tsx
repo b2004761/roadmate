@@ -5,7 +5,7 @@ import type { CommunityReport, LatLng, Place, RoadAlert, RouteResult, VehicleTyp
 import {
   ALERT_LABELS_VI, REPORT_LABELS_VI, foldVietnamese, formatDistanceVi, formatDurationVi,
 } from '@roadmate/shared';
-import { alertsToAnnounce, haversineMeters, projectOnRoute, routeToGpx } from '@roadmate/navigation';
+import { alertsToAnnounce, bearingDeg, haversineMeters, projectOnRoute, routeToGpx } from '@roadmate/navigation';
 import { MAP_STYLES, VIETNAM_CENTER } from '@roadmate/map-engine';
 import { CONFIG, POI_CATEGORIES, fetchAlerts, fetchRoutes, nearbyPois, postReport, reverseGeocode, searchPlaces } from './services';
 import {
@@ -118,14 +118,42 @@ export default function App() {
   const addLayers = useCallback((map: maplibregl.Map) => {
     const add = (id: string, type: string, paint: any, layout?: any) => {
       if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } as any });
-      if (!map.getLayer(id)) map.addLayer({ id, type, source: id, paint, layout } as any);
+      if (!map.getLayer(id)) map.addLayer({ id, type, source: id, paint, ...(layout ? { layout } : {}) } as any);
     };
     add('route-alt', 'line', { 'line-color': '#64748b', 'line-width': 5, 'line-opacity': 0.7 }, { 'line-cap': 'round', 'line-join': 'round' });
-    add('route', 'line', { 'line-color': '#22c55e', 'line-width': 7, 'line-opacity': 0.95 }, { 'line-cap': 'round', 'line-join': 'round' });
+    // White casing under the route so the line stays readable on any basemap.
+    if (!map.getSource('route-casing')) map.addSource('route-casing', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } as any });
+    if (!map.getLayer('route-casing')) map.addLayer({
+      id: 'route-casing', type: 'line', source: 'route-casing',
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 7, 17, 13], 'line-opacity': 0.9 },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+    } as any);
+    add('route', 'line',
+      { 'line-color': '#16a34a', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4.5, 17, 8.5], 'line-opacity': 0.98 },
+      { 'line-cap': 'round', 'line-join': 'round' });
     add('poi', 'circle', { 'circle-radius': 7, 'circle-color': '#f59e0b', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 });
     add('reports', 'circle', { 'circle-radius': 8, 'circle-color': '#ef4444', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 });
     add('points', 'circle', { 'circle-radius': 9, 'circle-color': '#38bdf8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 });
     add('gps', 'circle', { 'circle-radius': 10, 'circle-color': '#2563eb', 'circle-stroke-color': '#fff', 'circle-stroke-width': 4 });
+    // Direction arrow shown while navigating (rotates with travel heading).
+    if (!map.hasImage('nav-arrow')) {
+      const c = document.createElement('canvas'); c.width = 72; c.height = 72;
+      const ctx = c.getContext('2d')!;
+      ctx.beginPath();
+      ctx.moveTo(36, 4); ctx.lineTo(58, 62); ctx.lineTo(36, 48); ctx.lineTo(14, 62); ctx.closePath();
+      ctx.fillStyle = '#2563eb'; ctx.fill();
+      ctx.lineWidth = 6; ctx.strokeStyle = '#ffffff'; ctx.lineJoin = 'round'; ctx.stroke();
+      map.addImage('nav-arrow', ctx.getImageData(0, 0, 72, 72), { pixelRatio: 2 });
+    }
+    if (!map.getLayer('gps-arrow')) map.addLayer({
+      id: 'gps-arrow', type: 'symbol', source: 'gps',
+      layout: {
+        'icon-image': 'nav-arrow', 'icon-size': 1,
+        'icon-rotate': ['coalesce', ['get', 'heading'], 0],
+        'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+        visibility: 'none',
+      },
+    } as any);
   }, []);
 
   useEffect(() => {
@@ -140,6 +168,8 @@ export default function App() {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     map.on('style.load', () => addLayers(map));
+    map.on('load', () => addLayers(map));
+    map.on('dragstart', () => setFollow(false));
     map.on('click', async (e) => {
       const p = { lat: e.lngLat.lat, lng: e.lngLat.lng };
       const name = await reverseGeocode(p);
@@ -163,8 +193,18 @@ export default function App() {
 
   useEffect(() => {
     setSource('route', route ? [lineFeature(route.geometry)] : []);
+    setSource('route-casing', route ? [lineFeature(route.geometry)] : []);
     setSource('route-alt', routes.filter((_, i) => i !== routeIdx).map((r) => lineFeature(r.geometry)));
   }, [routes, routeIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // While navigating: arrow marker instead of the dot, alternatives faded.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.getLayer('gps-arrow')) return;
+    map.setLayoutProperty('gps-arrow', 'visibility', navigating ? 'visible' : 'none');
+    if (map.getLayer('gps')) map.setLayoutProperty('gps', 'visibility', navigating ? 'none' : 'visible');
+    if (map.getLayer('route-alt')) map.setPaintProperty('route-alt', 'line-opacity', navigating ? 0.25 : 0.7);
+  }, [navigating]);
 
   useEffect(() => {
     setSource('points', [origin?.location, dest?.location].filter(Boolean).map((p) => pointFeature(p as LatLng)));
@@ -172,7 +212,21 @@ export default function App() {
 
   useEffect(() => { setSource('poi', pois.map((p) => pointFeature(p.location))); }, [pois]); // eslint-disable-line
   useEffect(() => { setSource('reports', reports.map((r) => pointFeature(r.location))); }, [reports]); // eslint-disable-line
-  useEffect(() => { if (gps) setSource('gps', [pointFeature(gps.pos)]); }, [gps]); // eslint-disable-line
+  useEffect(() => {
+    if (!gps) return;
+    let heading = gps.heading;
+    if (heading == null && navigating && route) {
+      const proj = projectOnRoute(gps.pos, route.geometry);
+      const a = route.geometry[proj.segmentIndex];
+      const b = route.geometry[Math.min(proj.segmentIndex + 1, route.geometry.length - 1)];
+      if (a && b) heading = bearingDeg({ lng: a[0], lat: a[1] }, { lng: b[0], lat: b[1] });
+    }
+    setSource('gps', [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [gps.pos.lng, gps.pos.lat] },
+      properties: { heading: heading ?? 0 },
+    }]);
+  }, [gps, navigating, route]); // eslint-disable-line
 
   const startGps = useCallback(() => {
     if (!('geolocation' in navigator)) { setGpsError('Trình duyệt không hỗ trợ GPS'); return; }
@@ -193,16 +247,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (gps && follow && mapRef.current) {
-      mapRef.current.easeTo({
+    if (!gps || !follow || !mapRef.current) return;
+    const map = mapRef.current;
+    if (navigating) {
+      let heading = gps.heading;
+      if (heading == null && route) {
+        const proj = projectOnRoute(gps.pos, route.geometry);
+        const a = route.geometry[proj.segmentIndex];
+        const b = route.geometry[Math.min(proj.segmentIndex + 1, route.geometry.length - 1)];
+        if (a && b) heading = bearingDeg({ lng: a[0], lat: a[1] }, { lng: b[0], lat: b[1] });
+      }
+      const speed = gps.speedKmh ?? 0;
+      map.easeTo({
         center: [gps.pos.lng, gps.pos.lat],
-        zoom: Math.max(mapRef.current.getZoom(), navigating ? 16.5 : 15),
-        bearing: navigating && gps.heading != null ? gps.heading : mapRef.current.getBearing(),
-        pitch: navigating ? 45 : 0,
+        // Closer when slow (city turns), wider when fast (see further ahead).
+        zoom: speed < 25 ? 17 : speed < 55 ? 16.3 : 15.4,
+        bearing: heading ?? map.getBearing(),
+        pitch: 50,
+        // Position the arrow in the lower third so the road ahead fills
+        // the screen instead of centring on the user.
+        padding: { top: Math.round(window.innerHeight * 0.38), bottom: 90, left: 0, right: 0 },
+        duration: 700,
+      });
+    } else {
+      map.easeTo({
+        center: [gps.pos.lng, gps.pos.lat],
+        zoom: Math.max(map.getZoom(), 15),
+        pitch: 0,
+        padding: { top: 0, bottom: 0, left: 0, right: 0 },
         duration: 700,
       });
     }
-  }, [gps, follow, navigating]);
+  }, [gps, follow, navigating, route]);
 
   const planRoute = useCallback(async (fromOverride?: LatLng) => {
     setError('');
@@ -231,7 +307,8 @@ export default function App() {
     setProgress({ along: proj.alongMeters, off: proj.offMeters });
     const remaining = route.distanceMeters - proj.alongMeters;
     if (remaining < 40) {
-      setNavigating(false);
+      setNavigating(false); setFollow(false); setPanelOpen(true);
+      mapRef.current?.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
       if (voiceOn) speakVi('Đã đến nơi');
       return;
     }
@@ -348,6 +425,10 @@ export default function App() {
     URL.revokeObjectURL(a.href);
   };
 
+  const endNavigation = () => {
+    setNavigating(false); setFollow(false); setPanelOpen(true);
+    mapRef.current?.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+  };
   const maneuverArrow = (instruction?: string) => {
     if (!instruction) return '↑';
     if (instruction.includes('trái')) return '↰';
@@ -377,7 +458,7 @@ export default function App() {
     ? Math.min(100, Math.max(0, (progress.along / route.distanceMeters) * 100)) : 0;
 
   return (
-    <div className={`app theme-${theme}`}>
+    <div className={`app theme-${theme} ${navigating ? 'navigating' : ''}`}>
       <div ref={mapEl} className="map" />
 
       {navigating && route && (
@@ -423,10 +504,24 @@ export default function App() {
         </div>
       )}
 
-      {!panelOpen && (
+      {!panelOpen && !navigating && (
         <button className="panel-open" onClick={() => setPanelOpen(true)} aria-label="Mở bảng điều khiển">
           🗺️ ROAD<span>Mate</span>
         </button>
+      )}
+      {navigating && (
+        <div className="nav-bar">
+          <button onClick={() => setPanelOpen(true)} aria-label="Mở bảng điều khiển">☰</button>
+          {!follow && (
+            <button className="nav-recenter" onClick={() => { startGps(); setFollow(true); }}>
+              ◎ Về vị trí
+            </button>
+          )}
+          <button onClick={() => setVoiceOn(!voiceOn)} aria-label="Giọng nói">
+            {voiceOn ? '🔊' : '🔇'}
+          </button>
+          <button className="nav-end" onClick={endNavigation}>Kết thúc</button>
+        </div>
       )}
       <aside className={`panel ${panelOpen ? '' : 'hidden'} ${sheetFull ? 'sheet-full' : ''}`}>
         <button className="sheet-handle" aria-label="Mở rộng/thu gọn"
@@ -494,6 +589,7 @@ export default function App() {
               <div className="row">
                 <button className="primary" onClick={() => {
                   startGps(); setFollow(true); setNavigating(true); announced.current.clear();
+                  setPanelOpen(false); setSheetFull(false);
                   if (voiceOn) speakVi(`Bắt đầu dẫn đường. ${route.maneuvers[0]?.instructionVi ?? ''}`);
                 }}>▶ Bắt đầu dẫn đường</button>
                 <button onClick={downloadGpx}>GPX</button>
@@ -509,7 +605,7 @@ export default function App() {
             )}
             {navigating && (
               <div className="row">
-                <button className="primary danger" onClick={() => { setNavigating(false); setFollow(false); }}>Kết thúc</button>
+                <button className="primary danger" onClick={endNavigation}>Kết thúc</button>
                 <button onClick={() => setVoiceOn(!voiceOn)}>{voiceOn ? '🔊 Giọng nói' : '🔇 Tắt tiếng'}</button>
               </div>
             )}
